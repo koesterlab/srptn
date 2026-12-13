@@ -1,6 +1,6 @@
 import streamlit as st
+from snakelit.utils.ui_components import persistent_multiselect
 
-from srptn.common.components.ui_components import persistent_multiselect
 from srptn.common.data import DataStore, Entity
 
 

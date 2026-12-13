@@ -3,22 +3,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 import yaml
-
-from srptn.common.components import schemas
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [
-        ([1.1, 1.7], 0),
-        ([float("nan"), 1.1], 1),
-        (["", "", "test"], 2),
-        (["test"], 0),
-        (pl.Series("test", ["", "test"], dtype=pl.String), 1),
-    ],
-)
-def test_get_nonan_index(value, expected):
-    assert schemas.get_nonan_index(value) == expected
+from snakelit.utils import schema as schemas
 
 
 def test_update_schema():
@@ -48,9 +33,9 @@ def test_infer_schema():
         (False, "boolean", ""),
         (1.0, "number", ""),
         (1, "integer", ""),
-        ([""], "array", "missing"),
+        ([""], "array", None),
         (["test"], "array", "string"),
-        (pl.Series("test", [float("nan")]), "array", "missing"),
+        (pl.Series("test", [float("nan")]), "array", None),
         (pl.Series("test", [float("nan"), 1.0]), "array", "number"),
     ],
 )
@@ -58,4 +43,4 @@ def test_infer_type(value, expected, itemtype):
     typedict = schemas.infer_type(value)
     assert typedict.get("type") == expected
     if typedict.get("type") == "array":
-        assert typedict.get("items", dict).get("type") == itemtype
+        assert typedict.get("items", {}).get("type") == itemtype

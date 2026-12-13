@@ -1,4 +1,3 @@
-import json
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -7,13 +6,13 @@ import polars as pl
 import streamlit as st
 import yaml
 from snakedeploy.deploy import WorkflowDeployer
+from snakelit.utils import table
+from snakelit.utils.yaml import load as load_yaml
 
 from srptn.common.components.logs import log_selector
 from srptn.common.data import Address, DataStore, Entity, FileType
 from srptn.common.data.entities.dataset import Dataset
 from srptn.common.tmux import TmuxSessionManager
-from srptn.common.utils.polars_utils import load_data_table, save_data_table
-from srptn.common.utils.yaml_utils import CustomSafeDumper, CustomSafeLoader
 
 
 @dataclass
@@ -25,6 +24,7 @@ class WorkflowManager:
     branch: str | None
     data_store: DataStore
     address: Address
+    commit: str | None = None
 
     @classmethod
     def load(cls, data_store: DataStore, address: Address) -> "WorkflowManager":
@@ -35,6 +35,7 @@ class WorkflowManager:
         workflow_manager = cls(
             url=details["url"],
             tag=details["tag"],
+            commit=details.get("commit"),
             branch=details["branch"],
             data_store=data_store,
             address=address,
@@ -50,8 +51,8 @@ class WorkflowManager:
         with WorkflowDeployer(
             self.url,
             self.data_path,
-            tag=self.tag,
-            branch=self.branch,
+            tag=self.commit or self.tag,
+            branch=None if self.commit else self.branch,
         ) as wd:
             wd.deploy(self.address.name)
             schema_path = Path(wd.repo_clone) / "workflow" / "schemas"
@@ -130,19 +131,11 @@ class WorkflowManager:
         details = {
             "url": self.url,
             "tag": self.tag,
+            "commit": self.commit,
             "branch": self.branch,
         }
         with (self.meta_path / "details.yml").open("w") as f:
             yaml.safe_dump(details, f)
-
-    def get_config(self) -> dict | None:
-        """Load workflow configuration."""
-        try:
-            if self.config_path:
-                return yaml.load(self.config_path.read_text(), Loader=CustomSafeLoader)
-        except yaml.YAMLError as e:
-            st.error(f"Error parsing config YAML: {e}")
-            st.stop()
 
     def get_log(self, log_file_name: Path) -> str:
         """Load log file for specified log file name."""
@@ -160,28 +153,17 @@ class WorkflowManager:
         for ext in ("yaml", "yml", "json"):
             path = self.schema_dir / f"{item}.schema.{ext}"
             if path.exists():
-                if ext != "json":
-                    return yaml.load(path.read_text(), Loader=CustomSafeLoader)
-                return json.load(path.read_text())
+                return load_yaml(path.read_text())
         return None
 
     def update_configs_from_session_state(self) -> None:
         """Update configuration files from Streamlit session state."""
-        self.write_config(st.session_state["workflow-config-form"])
-        for entry in st.session_state:
-            if (
-                entry.endswith("-data")
-                and entry.startswith("workflow-config-")
-                and isinstance(st.session_state[entry], pl.DataFrame)
-            ):
-                data = st.session_state[entry]
-                data_path = self.data_path / st.session_state[entry[:-5]]
-                save_data_table(data, data_path)
-
-    def write_config(self, config: dict) -> None:
-        """Overwrite configuration file."""
-        with self.config_path.open("w") as f:
-            f.write(yaml.dump(config, sort_keys=False, Dumper=CustomSafeDumper))
+        self.config_path.write_bytes(st.session_state["workflow-config-bytes"])
+        for path in st.session_state["workflow-config-paths"]:
+            frame = st.session_state.get(f"workflow-config-table:{path}-data")
+            if frame is not None:
+                target = self.data_path / path
+                target.write_bytes(table.dump(frame, target.suffix))
 
 
 class AnalysisRuntimeManager:
@@ -292,11 +274,13 @@ class Analysis(Entity):
 
     def update_data_paths(self, path_obj: Path, dataset_entities: dict[list]) -> None:
         """Update dataset paths in data tables."""
-        data = load_data_table(path_obj)
+        data = table.load(path_obj, infer=True)
+        if data.is_empty() or "datasetid" not in data.columns:
+            return
         updated_groups = []
         relative_to_analysis = ".." + "/.." * (len(self.address.categories) + 2)
         for datasetid, group in data.group_by("datasetid"):
-            if not datasetid:
+            if datasetid[0] not in dataset_entities:
                 updated_groups.append(group)
                 continue
             dataset_entries = dataset_entities.get(datasetid[0], [])["name"].to_list()
@@ -320,4 +304,4 @@ class Analysis(Entity):
         updated_data = (
             pl.concat(updated_groups) if len(updated_groups) > 1 else updated_groups[0]
         )
-        save_data_table(updated_data, path_obj)
+        path_obj.write_bytes(table.dump(updated_data, path_obj.suffix))

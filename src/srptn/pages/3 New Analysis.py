@@ -1,9 +1,9 @@
 import streamlit as st
+from snakelit.utils.ui_components import persistent_text_input
 
 from srptn.common.components.categories import category_editor
 from srptn.common.components.descriptions import desc_editor
 from srptn.common.components.entities import entity_selector
-from srptn.common.components.ui_components import persistent_text_input
 from srptn.common.components.workflows import workflow_editor, workflow_selector
 from srptn.common.data import Address
 from srptn.common.data.entities.analysis import Analysis, WorkflowManager
@@ -44,35 +44,20 @@ def store_analysis(
     data_store: data_store,
 ) -> None:
     """Store the analysis."""
-    valid = True
-    if st.session_state.get("workflow-config-form-valid"):
-        invalid_fields = [
-            key
-            for key, value in st.session_state.get("workflow-config-form-valid").items()
-            if value is False
-        ]
-        if invalid_fields:
-            invalid_fields_str = ", ".join(invalid_fields)
-            st.error(
-                f"The following field {'s are' if len(invalid_fields) > 1 else ' is'}"
-                f"incorrect: {invalid_fields_str}",
-            )
-            valid = False
-    if valid:
-        Analysis(
-            address=address,
-            desc=desc,
-            datasets=datasets,
-            workflow_manager=workflow_manager,
-        ).store(data_store)
-        st.success(f"Stored analysis {address}")
+    Analysis(
+        address=address,
+        desc=desc,
+        datasets=datasets,
+        workflow_manager=workflow_manager,
+    ).store(data_store)
+    st.success(f"Stored analysis {address}")
 
 
 if workflow_manager is not None:
-    workflow_editor(workflow_manager)
+    valid = workflow_editor(workflow_manager)
     st.button(
         "Store",
-        disabled=(not desc) or (not analysis_name),
+        disabled=not (desc and analysis_name and valid),
         on_click=store_analysis,
         args=(
             address,

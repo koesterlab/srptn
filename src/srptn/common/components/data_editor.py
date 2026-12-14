@@ -3,7 +3,7 @@ from pathlib import Path
 import polars as pl
 import streamlit as st
 from snakelit.editor.table import create_form
-from snakelit.editor.table_schema import coerce_frame, table_errors
+from snakelit.editor.table_schema import table_errors
 from snakelit.utils import table
 from streamlit_ace import THEMES, st_ace
 
@@ -64,33 +64,15 @@ def data_editor(key: str) -> None:
         clear_data(key)
     process_user_code(key)
     dataset_ids = list(st.session_state.get("workflow-meta-datasets-sheets", {}))
-    schema = st.session_state[f"{key}-schema"]
-    errors = []
-    edited = create_form(
+    st.session_state[f"{key}-data"] = create_form(
         st.session_state[f"{key}-data"],
-        schema,
         key=f"{key}-editor",
-        errors=errors,
         column_config={
             "datasetid": st.column_config.SelectboxColumn(
                 "datasetid", options=dataset_ids
             )
         },
     )
-    edited, _ = coerce_frame(edited, schema or {}, errors)
-    st.session_state[f"{key}-data"] = edited
-    validated = edited
-    if "datasetid" in edited.columns and "datasetid" not in (schema or {}).get(
-        "properties", {}
-    ):
-        validated = edited.drop("datasetid")
-    errors.extend(table_errors(validated, schema))
-    for field in (schema or {}).get("required", []):
-        if edited.is_empty() or field not in edited.columns:
-            errors.append(f"Required column '{field}' has no values.")
-    st.session_state[f"{key}-errors"] = errors
-    for error in errors:
-        st.error(error)
 
 
 def generate_from_to_fields(

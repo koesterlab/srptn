@@ -1,13 +1,13 @@
 import polars as pl
 import polars.selectors as cs
 import streamlit as st
+from snakelit.utils import table
 
 from srptn.common.components.categories import category_editor
 from srptn.common.components.descriptions import desc_editor
 from srptn.common.data import Address
 from srptn.common.data.entities.dataset import Dataset
 from srptn.common.data.fs import FSDataStore
-from srptn.common.utils.polars_utils import load_data_table
 
 owner = "koesterlab"
 data_store = FSDataStore()
@@ -29,7 +29,11 @@ multi_file = len(files) > 1
 sheet = st.file_uploader("Sample Sheet") if multi_file else None
 
 if sheet:
-    sheet = load_data_table(sheet, "upload")
+    errors = []
+    sheet = table.load(sheet, infer=True, errors=errors)
+    if errors:
+        st.error(errors[0])
+        st.stop()
 
     sheet = sheet.with_columns([pl.col(pl.Utf8).str.strip_chars()])
 

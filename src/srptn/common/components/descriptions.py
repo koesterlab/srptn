@@ -1,6 +1,5 @@
 import streamlit as st
-
-from srptn.common.components.ui_components import persistent_text_area
+from snakelit.utils.ui_components import persistent_text_area
 
 
 def desc_editor(key: str) -> str:

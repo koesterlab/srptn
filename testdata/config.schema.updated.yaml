@@ -17,7 +17,7 @@ properties:
   diffexp:
     properties:
       exclude:
-        type: missing
+        type: 'null'
       genes_of_interest:
         properties:
           activate:

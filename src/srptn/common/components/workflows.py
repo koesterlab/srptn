@@ -175,8 +175,10 @@ def workflow_editor(manager: WorkflowManager) -> bool:
         coerced, _ = coerce_frame(
             frame.cast({pl.List(pl.Null): pl.List(pl.String)}), schema, issues
         )
-        if not issues:
-            frame = state[f"{key}-data"] = coerced
+        if issues:
+            errors.extend(f"{path}: {issue}" for issue in issues)
+            continue
+        frame = state[f"{key}-data"] = coerced
         validated = frame
         if "datasetid" in frame.columns and "datasetid" not in schema.get(
             "properties", {}

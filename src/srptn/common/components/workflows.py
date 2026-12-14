@@ -9,7 +9,7 @@ import polars as pl
 import streamlit as st
 from snakedeploy.providers import Local, get_provider
 from snakelit.editor.config import schema_config
-from snakelit.editor.table_schema import coerce_frame
+from snakelit.editor.table_schema import coerce_frame, table_errors
 from snakelit.types import Ref
 from snakelit.utils import table
 from snakelit.utils.yaml import load as load_yaml
@@ -161,16 +161,32 @@ def workflow_editor(manager: WorkflowManager) -> bool:
             frame = table.load(target, infer=True, errors=errors)
             if frame is None:
                 continue
-            schema = manager.get_schema(target.stem)
-            frame, _ = coerce_frame(frame, schema or {}, errors)
             if "datasetid" not in frame.columns:
                 frame = frame.with_columns(datasetid=pl.lit(""))
             state[f"{key}-data"] = frame
-            state[f"{key}-schema"] = schema
+            state[f"{key}-schema"] = manager.get_schema(target.stem)
         if path == selected:
             data_editor(key)
+
+        schema = state[f"{key}-schema"] or {}
+        frame = state[f"{key}-data"]
+        issues = []
+        # The editor infers List(Null) when every list in a column is empty.
+        coerced, _ = coerce_frame(
+            frame.cast({pl.List(pl.Null): pl.List(pl.String)}), schema, issues
+        )
+        if not issues:
+            frame = state[f"{key}-data"] = coerced
+        validated = frame
+        if "datasetid" in frame.columns and "datasetid" not in schema.get(
+            "properties", {}
+        ):
+            validated = frame.drop("datasetid")
+        issues.extend(table_errors(validated, schema))
+        for field in schema.get("required", []):
+            if frame.is_empty() or field not in frame.columns:
+                issues.append(f"Required column '{field}' has no values.")
+        errors.extend(f"{path}: {issue}" for issue in issues)
     for error in errors:
         st.error(error)
-    return not errors and all(
-        not state.get(f"workflow-config-table:{path}-errors") for path in paths
-    )
+    return not errors
